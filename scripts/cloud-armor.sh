@@ -13,7 +13,8 @@ POLICY="${1:?policy name required}"
 FILE="${2:?cidr file required}"
 BATCH=10
 
-mapfile -t CIDRS < <(grep -vE '^\s*(#|$)' "$FILE" | tr -d '[:space:]')
+# Strip inline/full-line comments and all whitespace per line, drop empty lines.
+mapfile -t CIDRS < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$FILE" | grep -v '^$' || true)
 [ "${#CIDRS[@]}" -gt 0 ] || { echo "no CIDRs found in $FILE" >&2; exit 1; }
 for c in "${CIDRS[@]}"; do
   [[ "$c" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$ ]] || { echo "invalid CIDR: $c" >&2; exit 1; }
@@ -30,8 +31,11 @@ gcloud compute security-policies rules update 2147483647 \
   --security-policy "$POLICY" --action deny-403
 
 # Remove old allow rules (priorities 1000-1099) so removed IPs are actually revoked.
-for p in $(gcloud compute security-policies rules list --security-policy "$POLICY" \
-             --format='value(priority)' | awk '$1>=1000 && $1<=1099'); do
+# Assign to a variable first so a gcloud failure aborts the script (set -e does not
+# catch failures inside a for-loop's command substitution).
+existing="$(gcloud compute security-policies describe "$POLICY" \
+              --flatten='rules[]' --format='value(rules.priority)')"
+for p in $(awk '$1>=1000 && $1<=1099' <<<"$existing"); do
   gcloud compute security-policies rules delete "$p" --security-policy "$POLICY" --quiet
 done
 

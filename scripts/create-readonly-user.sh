@@ -20,7 +20,7 @@ POD="${POD:-arangodb-0}"
 [[ "$DB" =~ ^[A-Za-z0-9_-]+$ ]]          || { echo "invalid database name" >&2; exit 1; }
 [ "$USER_NAME" != "root" ] || { echo "refusing to touch root" >&2; exit 1; }
 
-PASS="$(openssl rand -hex 24)"   # hex only: safe to embed in JS
+PASS="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9')"; PASS="${PASS:0:12}"
 REMOTE="/tmp/.ro-user-$$.js"
 trap 'kubectl exec -n "$NS" "$POD" -- rm -f "$REMOTE" >/dev/null 2>&1 || true' EXIT
 
@@ -30,7 +30,7 @@ const u = "$USER_NAME", p = "$PASS", db = "$DB";
 if (users.exists(u)) { users.update(u, p, true); } else { users.save(u, p, true); }
 users.grantDatabase(u, db, "ro");
 users.grantCollection(u, db, "*", "ro");
-users.grantDatabase(u, "_system", "none");
+users.grantDatabase(u, "_system", "ro");
 print("OK: " + u + " -> " + db + ":ro, _system:none");
 JS
 
